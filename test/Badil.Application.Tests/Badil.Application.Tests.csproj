@@ -16,7 +16,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\Badil.Application\Badil.Application.csproj" />
+    <ProjectReference Include="..\..\src\Badil.Application\Badil.Application.csproj" />
   </ItemGroup>
 
   <ItemGroup>
