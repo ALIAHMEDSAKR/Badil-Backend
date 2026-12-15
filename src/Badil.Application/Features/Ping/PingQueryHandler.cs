@@ -12,7 +12,7 @@ public class PingQueryHandler : IRequestHandler<PingQuery , PingResponse> {
     }
 
     public Task<PingResponse> Handle(PingQuery Request , CancellationToken ct) {
-        var pong = _pingService.GetPong();
+        var pong = _pingService.GetPong(); 
         return Task.FromResult(new PingResponse(pong.Message , pong.UtcNow));
     }
 }
