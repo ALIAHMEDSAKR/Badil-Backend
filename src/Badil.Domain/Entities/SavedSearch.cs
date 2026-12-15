@@ -1,4 +1,4 @@
-﻿using Badil.Domain.Common;
+using Badil.Domain.Common;
 
 namespace Badil.Domain.Entities;
 
@@ -10,7 +10,8 @@ public sealed class SavedSearch : Entity
 
     public string? Keywords { get; private set; }
 
-    public int RadiusKm { get; private set; }
+    // Nullable and not applied as an MVP search filter.
+    public int? RadiusKm { get; private set; }
 
     public bool IsActive { get; private set; }
 
@@ -22,16 +23,19 @@ public sealed class SavedSearch : Entity
         Guid factoryId,
         Guid? categoryId,
         string? keywords,
-        int radiusKm)
+        int? radiusKm = null)
     {
         if (factoryId == Guid.Empty)
+        {
             throw new DomainException("Factory ID is required.");
+        }
 
         if (categoryId == Guid.Empty)
+        {
             throw new DomainException("Category ID cannot be empty.");
+        }
 
-        if (radiusKm < 0)
-            throw new DomainException("Radius cannot be negative.");
+        ValidateOptionalRadius(radiusKm);
 
         FactoryId = factoryId;
         CategoryId = categoryId;
@@ -45,13 +49,14 @@ public sealed class SavedSearch : Entity
     public void Update(
         Guid? categoryId,
         string? keywords,
-        int radiusKm)
+        int? radiusKm = null)
     {
         if (categoryId == Guid.Empty)
+        {
             throw new DomainException("Category ID cannot be empty.");
+        }
 
-        if (radiusKm < 0)
-            throw new DomainException("Radius cannot be negative.");
+        ValidateOptionalRadius(radiusKm);
 
         CategoryId = categoryId;
         Keywords = Normalize(keywords);
@@ -67,8 +72,18 @@ public sealed class SavedSearch : Entity
     private void EnsureSearchCriteria()
     {
         if (!CategoryId.HasValue && string.IsNullOrWhiteSpace(Keywords))
+        {
             throw new DomainException(
                 "A category or search keyword is required.");
+        }
+    }
+
+    private static void ValidateOptionalRadius(int? radiusKm)
+    {
+        if (radiusKm < 0)
+        {
+            throw new DomainException("Radius cannot be negative.");
+        }
     }
 
     private static string? Normalize(string? value)

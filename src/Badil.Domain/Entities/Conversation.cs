@@ -1,4 +1,4 @@
-﻿using Badil.Domain.Common;
+using Badil.Domain.Common;
 using Badil.Domain.Enums;
 
 namespace Badil.Domain.Entities;
@@ -29,42 +29,45 @@ public sealed class Conversation : Entity
         Guid ownerFactoryId,
         DateTime createdAtUtc)
     {
-        if (initiatorFactoryId == Guid.Empty ||
-            ownerFactoryId == Guid.Empty)
+        if (!Enum.IsDefined(listingType))
+        {
+            throw new DomainException("Invalid listing type.");
+        }
+
+        if (initiatorFactoryId == Guid.Empty || ownerFactoryId == Guid.Empty)
         {
             throw new DomainException("Both factories are required.");
         }
 
         if (initiatorFactoryId == ownerFactoryId)
+        {
             throw new DomainException(
                 "A factory cannot start a conversation with itself.");
+        }
 
         if (listingType == ListingType.Offer)
         {
-            if (!offerId.HasValue || requestId.HasValue)
+            if (!offerId.HasValue || offerId.Value == Guid.Empty || requestId.HasValue)
+            {
                 throw new DomainException(
-                    "An Offer conversation must reference only an Offer.");
-        }
-        else if (listingType == ListingType.Request)
-        {
-            if (!requestId.HasValue || offerId.HasValue)
-                throw new DomainException(
-                    "A Request conversation must reference only a Request.");
+                    "An Offer conversation must reference only a valid Offer.");
+            }
         }
         else
         {
-            throw new DomainException("Invalid listing type.");
+            if (!requestId.HasValue || requestId.Value == Guid.Empty || offerId.HasValue)
+            {
+                throw new DomainException(
+                    "A Request conversation must reference only a valid Request.");
+            }
         }
-
-        if (offerId == Guid.Empty || requestId == Guid.Empty)
-            throw new DomainException("Listing ID cannot be empty.");
 
         ListingType = listingType;
         OfferId = offerId;
         RequestId = requestId;
         InitiatorFactoryId = initiatorFactoryId;
         OwnerFactoryId = ownerFactoryId;
-        CreatedAtUtc = Utc(createdAtUtc);
+        CreatedAtUtc = EnsureUtc(createdAtUtc, nameof(createdAtUtc));
     }
 
     public Message Send(
@@ -79,17 +82,15 @@ public sealed class Conversation : Entity
                 "Sender is not a participant in this conversation.");
         }
 
-        return new Message(
-            Id,
-            senderFactoryId,
-            body,
-            sentAtUtc);
+        return new Message(Id, senderFactoryId, body, sentAtUtc);
     }
 
-    private static DateTime Utc(DateTime value)
+    private static DateTime EnsureUtc(DateTime value, string field)
     {
         if (value.Kind != DateTimeKind.Utc)
-            throw new DomainException("Date must be UTC.");
+        {
+            throw new DomainException($"{field} must be UTC.");
+        }
 
         return value;
     }

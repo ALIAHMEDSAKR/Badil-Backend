@@ -1,12 +1,13 @@
-﻿
+using Badil.Domain.Common;
+using Badil.Domain.Enums;
+using Badil.Domain.ValueObjects;
+
 namespace Badil.Domain.Entities;
 
 public sealed class FactoryProfile : Entity
 {
-    // Account relationship
     public Guid UserId { get; private set; }
 
-    // Basic factory information
     public string Name { get; private set; } = string.Empty;
 
     public string Sector { get; private set; } = string.Empty;
@@ -17,9 +18,9 @@ public sealed class FactoryProfile : Entity
 
     public string? LogoFileName { get; private set; }
 
+    // The factory is the single source of truth for city and geographic location.
     public GeoLocation Location { get; private set; } = null!;
 
-    // Verification information
     public string? CommercialRegisterNumber { get; private set; }
 
     public string? TaxId { get; private set; }
@@ -35,10 +36,8 @@ public sealed class FactoryProfile : Entity
 
     public DateTime? VerificationReviewedAtUtc { get; private set; }
 
-    // Creation date
     public DateTime CreatedAtUtc { get; private set; }
 
-    // Private constructor for EF Core materialization
     private FactoryProfile()
     {
     }
@@ -59,24 +58,15 @@ public sealed class FactoryProfile : Entity
         }
 
         UserId = userId;
-
-        Name = NormalizeRequired(name, nameof(Name));
-
-        Sector = NormalizeRequired(sector, nameof(Sector));
-
-        Address = NormalizeRequired(address, nameof(Address));
-
-        City = NormalizeRequired(city, nameof(City));
-
+        Name = Required(name, nameof(Name));
+        Sector = Required(sector, nameof(Sector));
+        Address = Required(address, nameof(Address));
+        City = Required(city, nameof(City));
         Location = location
             ?? throw new DomainException("Factory location is required.");
-
-        CreatedAtUtc = EnsureUtc(
-            createdAtUtc,
-            nameof(CreatedAtUtc));
+        CreatedAtUtc = EnsureUtc(createdAtUtc, nameof(CreatedAtUtc));
     }
 
-    // Update basic factory information
     public void UpdateProfileDetails(
         string name,
         string sector,
@@ -84,25 +74,19 @@ public sealed class FactoryProfile : Entity
         string city,
         GeoLocation location)
     {
-        Name = NormalizeRequired(name, nameof(Name));
-
-        Sector = NormalizeRequired(sector, nameof(Sector));
-
-        Address = NormalizeRequired(address, nameof(Address));
-
-        City = NormalizeRequired(city, nameof(City));
-
+        Name = Required(name, nameof(Name));
+        Sector = Required(sector, nameof(Sector));
+        Address = Required(address, nameof(Address));
+        City = Required(city, nameof(City));
         Location = location
             ?? throw new DomainException("Factory location is required.");
     }
 
-    // Update the optional factory logo file name
     public void UpdateLogo(string? logoFileName)
     {
-        LogoFileName = NormalizeOptional(logoFileName);
+        LogoFileName = Optional(logoFileName);
     }
 
-    // Update legal verification information
     public void UpdateVerificationDetails(
         string commercialRegisterNumber,
         string taxId)
@@ -119,16 +103,13 @@ public sealed class FactoryProfile : Entity
                 "Approved verification details cannot be changed directly.");
         }
 
-        CommercialRegisterNumber = NormalizeRequired(
+        CommercialRegisterNumber = Required(
             commercialRegisterNumber,
             nameof(CommercialRegisterNumber));
 
-        TaxId = NormalizeRequired(
-            taxId,
-            nameof(TaxId));
+        TaxId = Required(taxId, nameof(TaxId));
     }
 
-    // Submit factory verification
     public void SubmitForVerification(DateTime submittedAtUtc)
     {
         if (VerificationStatus != VerificationStatus.NotSubmitted &&
@@ -146,8 +127,7 @@ public sealed class FactoryProfile : Entity
 
         if (string.IsNullOrWhiteSpace(TaxId))
         {
-            throw new DomainException(
-                "Tax ID is required.");
+            throw new DomainException("Tax ID is required.");
         }
 
         VerificationSubmittedAtUtc = EnsureUtc(
@@ -155,18 +135,12 @@ public sealed class FactoryProfile : Entity
             nameof(VerificationSubmittedAtUtc));
 
         VerificationStatus = VerificationStatus.Pending;
-
         VerificationRejectionReason = null;
-
         VerificationReviewedByUserId = null;
-
         VerificationReviewedAtUtc = null;
     }
 
-    // Approve factory verification
-    public void Approve(
-        Guid adminUserId,
-        DateTime reviewedAtUtc)
+    public void Approve(Guid adminUserId, DateTime reviewedAtUtc)
     {
         EnsurePendingVerification();
 
@@ -176,18 +150,18 @@ public sealed class FactoryProfile : Entity
                 "A valid admin user is required to approve verification.");
         }
 
-        VerificationStatus = VerificationStatus.Approved;
-
-        VerificationReviewedByUserId = adminUserId;
-
-        VerificationReviewedAtUtc = EnsureUtc(
+        var reviewedAt = EnsureUtc(
             reviewedAtUtc,
             nameof(VerificationReviewedAtUtc));
 
+        EnsureReviewNotBeforeSubmission(reviewedAt);
+
+        VerificationStatus = VerificationStatus.Approved;
+        VerificationReviewedByUserId = adminUserId;
+        VerificationReviewedAtUtc = reviewedAt;
         VerificationRejectionReason = null;
     }
 
-    // Reject factory verification
     public void Reject(
         Guid adminUserId,
         string reason,
@@ -201,17 +175,19 @@ public sealed class FactoryProfile : Entity
                 "A valid admin user is required to reject verification.");
         }
 
-        VerificationRejectionReason = NormalizeRequired(
+        var reviewedAt = EnsureUtc(
+            reviewedAtUtc,
+            nameof(VerificationReviewedAtUtc));
+
+        EnsureReviewNotBeforeSubmission(reviewedAt);
+
+        VerificationRejectionReason = Required(
             reason,
             nameof(VerificationRejectionReason));
 
         VerificationStatus = VerificationStatus.Rejected;
-
         VerificationReviewedByUserId = adminUserId;
-
-        VerificationReviewedAtUtc = EnsureUtc(
-            reviewedAtUtc,
-            nameof(VerificationReviewedAtUtc));
+        VerificationReviewedAtUtc = reviewedAt;
     }
 
     private void EnsurePendingVerification()
@@ -223,34 +199,36 @@ public sealed class FactoryProfile : Entity
         }
     }
 
-    private static string NormalizeRequired(
-        string value,
-        string propertyName)
+    private void EnsureReviewNotBeforeSubmission(DateTime reviewedAtUtc)
+    {
+        if (VerificationSubmittedAtUtc.HasValue &&
+            reviewedAtUtc < VerificationSubmittedAtUtc.Value)
+        {
+            throw new DomainException(
+                "Verification review time cannot be before submission.");
+        }
+    }
+
+    private static string Required(string value, string propertyName)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            throw new DomainException(
-                $"{propertyName} is required.");
+            throw new DomainException($"{propertyName} is required.");
         }
 
         return value.Trim();
     }
 
-    private static string? NormalizeOptional(string? value)
+    private static string? Optional(string? value)
     {
-        return string.IsNullOrWhiteSpace(value)
-            ? null
-            : value.Trim();
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private static DateTime EnsureUtc(
-        DateTime value,
-        string propertyName)
+    private static DateTime EnsureUtc(DateTime value, string propertyName)
     {
         if (value.Kind != DateTimeKind.Utc)
         {
-            throw new DomainException(
-                $"{propertyName} must be in UTC.");
+            throw new DomainException($"{propertyName} must be UTC.");
         }
 
         return value;
