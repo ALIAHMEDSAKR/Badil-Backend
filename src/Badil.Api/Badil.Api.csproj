@@ -26,5 +26,8 @@
   <ItemGroup>
     <Folder Include="Controllers\" />
   </ItemGroup>
+	<ItemGroup>
+		<InternalsVisibleTo Include="Badil.Application.Tests" />
+	</ItemGroup>
 
 </Project>
