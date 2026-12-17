@@ -1,4 +1,4 @@
-﻿using Badil.Domain.Common;
+using Badil.Domain.Common;
 
 namespace Badil.Domain.Entities;
 
@@ -20,8 +20,6 @@ public sealed class RefreshToken : Entity
 
     public bool IsRevoked => RevokedAtUtc.HasValue;
 
-    public bool IsExpired => DateTime.UtcNow >= ExpiresAtUtc;
-
     private RefreshToken()
     {
     }
@@ -34,18 +32,38 @@ public sealed class RefreshToken : Entity
         string? createdByIp = null)
     {
         if (userId == Guid.Empty)
+        {
             throw new DomainException("User ID is required.");
+        }
 
         UserId = userId;
         TokenHash = Required(tokenHash, nameof(TokenHash));
 
-        CreatedAtUtc = Utc(createdAtUtc, nameof(CreatedAtUtc));
-        ExpiresAtUtc = Utc(expiresAtUtc, nameof(ExpiresAtUtc));
+        CreatedAtUtc = EnsureUtc(createdAtUtc, nameof(CreatedAtUtc));
+        ExpiresAtUtc = EnsureUtc(expiresAtUtc, nameof(ExpiresAtUtc));
 
         if (ExpiresAtUtc <= CreatedAtUtc)
-            throw new DomainException("Token expiration must be after creation.");
+        {
+            throw new DomainException(
+                "Token expiration must be after creation.");
+        }
 
         CreatedByIp = Optional(createdByIp);
+    }
+
+    /// <summary>
+    /// Time is supplied by the caller (normally TimeProvider in Application).
+    /// The Domain must not read DateTime.UtcNow directly.
+    /// </summary>
+    public bool IsExpiredAt(DateTime utcNow)
+    {
+        var now = EnsureUtc(utcNow, nameof(utcNow));
+        return now >= ExpiresAtUtc;
+    }
+
+    public bool IsActiveAt(DateTime utcNow)
+    {
+        return !IsRevoked && !IsExpiredAt(utcNow);
     }
 
     public void Revoke(
@@ -53,20 +71,28 @@ public sealed class RefreshToken : Entity
         string? replacedByHash = null)
     {
         if (IsRevoked)
+        {
             throw new DomainException("Token is already revoked.");
+        }
 
-        RevokedAtUtc = Utc(revokedAtUtc, nameof(RevokedAtUtc));
+        var revokedAt = EnsureUtc(revokedAtUtc, nameof(revokedAtUtc));
 
-        if (RevokedAtUtc < CreatedAtUtc)
-            throw new DomainException("Revocation date cannot be before creation.");
+        if (revokedAt < CreatedAtUtc)
+        {
+            throw new DomainException(
+                "Revocation date cannot be before creation.");
+        }
 
         ReplacedByHash = Optional(replacedByHash);
+        RevokedAtUtc = revokedAt;
     }
 
     private static string Required(string value, string field)
     {
         if (string.IsNullOrWhiteSpace(value))
+        {
             throw new DomainException($"{field} is required.");
+        }
 
         return value.Trim();
     }
@@ -76,10 +102,12 @@ public sealed class RefreshToken : Entity
         return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
-    private static DateTime Utc(DateTime value, string field)
+    private static DateTime EnsureUtc(DateTime value, string field)
     {
         if (value.Kind != DateTimeKind.Utc)
+        {
             throw new DomainException($"{field} must be UTC.");
+        }
 
         return value;
     }

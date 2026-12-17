@@ -1,6 +1,5 @@
-﻿using Badil.Domain.Common;
+using Badil.Domain.Common;
 using Badil.Domain.Enums;
-using Badil.Domain.ValueObjects;
 
 namespace Badil.Domain.Entities;
 
@@ -16,9 +15,8 @@ public sealed class Request : Entity
 
     public MeasurementUnit Unit { get; private set; }
 
-    public GeoLocation PreferredLocation { get; private set; } = null!;
-
-    public int RadiusKm { get; private set; }
+    // Retained as nullable for future use. The MVP does not collect or apply radius filtering.
+    public int? RadiusKm { get; private set; }
 
     public RequestStatus Status { get; private set; }
 
@@ -36,60 +34,40 @@ public sealed class Request : Entity
         string description,
         decimal quantity,
         MeasurementUnit unit,
-        GeoLocation preferredLocation,
-        int radiusKm,
-        DateTime createdAtUtc)
+        DateTime createdAtUtc,
+        int? radiusKm = null)
     {
         if (factoryId == Guid.Empty || categoryId == Guid.Empty)
+        {
             throw new DomainException("Factory and category are required.");
+        }
 
-        if (quantity <= 0)
-            throw new DomainException("Requested quantity must be positive.");
-
-        if (radiusKm < 0)
-            throw new DomainException("Radius cannot be negative.");
+        ValidateQuantity(quantity);
+        ValidateUnit(unit);
+        ValidateOptionalRadius(radiusKm);
 
         FactoryId = factoryId;
         CategoryId = categoryId;
         Description = Required(description);
         Quantity = quantity;
         Unit = unit;
-
-        PreferredLocation = preferredLocation
-            ?? throw new DomainException("Preferred location is required.");
-
         RadiusKm = radiusKm;
         Status = RequestStatus.Open;
-        CreatedAtUtc = Utc(createdAtUtc);
+        CreatedAtUtc = EnsureUtc(createdAtUtc, nameof(CreatedAtUtc));
     }
 
     public void UpdateDetails(
         string description,
         decimal quantity,
-        MeasurementUnit unit,
-        GeoLocation preferredLocation,
-        int radiusKm)
+        MeasurementUnit unit)
     {
         EnsureStatus(RequestStatus.Open);
-
-        if (quantity <= 0)
-            throw new DomainException("Requested quantity must be positive.");
-
-        if (radiusKm < 0)
-            throw new DomainException("Radius cannot be negative.");
+        ValidateQuantity(quantity);
+        ValidateUnit(unit);
 
         Description = Required(description);
         Quantity = quantity;
         Unit = unit;
-        PreferredLocation = preferredLocation
-            ?? throw new DomainException("Preferred location is required.");
-        RadiusKm = radiusKm;
-    }
-
-    public void Fulfil()
-    {
-        EnsureStatus(RequestStatus.Open);
-        Status = RequestStatus.Fulfilled;
     }
 
     public void Close()
@@ -103,15 +81,23 @@ public sealed class Request : Entity
         EnsureStatus(RequestStatus.Open);
 
         if (!Enum.IsDefined(reason))
+        {
             throw new DomainException("Invalid lock reason.");
+        }
 
         LockReason = reason;
         Status = RequestStatus.Locked;
     }
 
-    public void Unlock()
+    public void Unlock(LockReason expectedReason)
     {
         EnsureStatus(RequestStatus.Locked);
+
+        if (LockReason != expectedReason)
+        {
+            throw new DomainException(
+                $"Request is locked for {LockReason}; it cannot be unlocked as {expectedReason}.");
+        }
 
         LockReason = null;
         Status = RequestStatus.Open;
@@ -120,21 +106,51 @@ public sealed class Request : Entity
     private void EnsureStatus(RequestStatus expected)
     {
         if (Status != expected)
+        {
             throw new DomainException($"Request must be in {expected} status.");
+        }
+    }
+
+    private static void ValidateQuantity(decimal quantity)
+    {
+        if (quantity <= 0)
+        {
+            throw new DomainException("Requested quantity must be positive.");
+        }
+    }
+
+    private static void ValidateUnit(MeasurementUnit unit)
+    {
+        if (!Enum.IsDefined(unit))
+        {
+            throw new DomainException("Invalid measurement unit.");
+        }
+    }
+
+    private static void ValidateOptionalRadius(int? radiusKm)
+    {
+        if (radiusKm < 0)
+        {
+            throw new DomainException("Radius cannot be negative.");
+        }
     }
 
     private static string Required(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
+        {
             throw new DomainException("Description is required.");
+        }
 
         return value.Trim();
     }
 
-    private static DateTime Utc(DateTime value)
+    private static DateTime EnsureUtc(DateTime value, string field)
     {
         if (value.Kind != DateTimeKind.Utc)
-            throw new DomainException("Date must be UTC.");
+        {
+            throw new DomainException($"{field} must be UTC.");
+        }
 
         return value;
     }

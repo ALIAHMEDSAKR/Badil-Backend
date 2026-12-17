@@ -4,14 +4,15 @@ using Microsoft.Extensions.Logging;
 
 namespace Badil.Application.Common.Behaviors;
 
-public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, TResponse>
+public sealed class LoggingBehavior<TRequest, TResponse>
+    : IPipelineBehavior<TRequest, TResponse>
     where TRequest : notnull
 {
     private readonly ILogger<LoggingBehavior<TRequest, TResponse>> _logger;
 
     public LoggingBehavior(ILogger<LoggingBehavior<TRequest, TResponse>> logger)
     {
-        _logger = logger;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     public async Task<TResponse> Handle(
@@ -19,11 +20,16 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(next);
+
         var requestName = typeof(TRequest).Name;
-
-        _logger.LogInformation("Handling {RequestName}", requestName);
-
         var stopwatch = Stopwatch.StartNew();
+
+        // CorrelationId is supplied by the API's Serilog LogContext middleware.
+        // Application deliberately does not depend on HttpContext or Serilog directly.
+        _logger.LogInformation(
+            "Handling MediatR request {RequestName}",
+            requestName);
 
         try
         {
@@ -31,18 +37,32 @@ public class LoggingBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest, 
             stopwatch.Stop();
 
             _logger.LogInformation(
-                "Handled {RequestName} in {ElapsedMs} ms",
-                requestName, stopwatch.ElapsedMilliseconds);
+                "Handled MediatR request {RequestName} in {DurationMs} ms",
+                requestName,
+                stopwatch.Elapsed.TotalMilliseconds);
 
             return response;
         }
-        catch (Exception)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             stopwatch.Stop();
 
-            _logger.LogWarning(
-                "{RequestName} failed after {ElapsedMs} ms",
-                requestName, stopwatch.ElapsedMilliseconds);
+            _logger.LogInformation(
+                "MediatR request {RequestName} was cancelled after {DurationMs} ms",
+                requestName,
+                stopwatch.Elapsed.TotalMilliseconds);
+
+            throw;
+        }
+        catch (Exception exception)
+        {
+            stopwatch.Stop();
+
+            _logger.LogError(
+                exception,
+                "MediatR request {RequestName} failed after {DurationMs} ms",
+                requestName,
+                stopwatch.Elapsed.TotalMilliseconds);
 
             throw;
         }

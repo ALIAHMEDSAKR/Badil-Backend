@@ -1,8 +1,10 @@
 namespace Badil.Api.Models;
 
-public record ErrorResponse(
-    int Status,
-    string Title,
-    string? TraceId = null,
-    IDictionary<string,string[]>? Errors = null
-);
+/// <summary>
+/// Stable API error contract shared by validation and unexpected server errors.
+/// The HTTP status code is returned by the response status line, not duplicated here.
+/// </summary>
+public sealed record ErrorResponse(
+    string Code,
+    string Message,
+    Dictionary<string, string[]> ValidationErrors);

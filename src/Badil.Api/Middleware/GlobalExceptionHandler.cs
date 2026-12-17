@@ -1,47 +1,55 @@
 using Badil.Api.Models;
-using Microsoft.AspNetCore.Diagnostics;
 using Badil.Application.Common.Exceptions;
+using Microsoft.AspNetCore.Diagnostics;
 
 namespace Badil.Api.Middleware;
 
-public class GlobalExceptionHandler : IExceptionHandler
+public sealed class GlobalExceptionHandler : IExceptionHandler
 {
+    private const string ValidationErrorCode = "VALIDATION_ERROR";
+    private const string InternalServerErrorCode = "INTERNAL_SERVER_ERROR";
 
     private readonly ILogger<GlobalExceptionHandler> _logger;
 
     public GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger)
     {
-        _logger = logger;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     public async ValueTask<bool> TryHandleAsync(
-       HttpContext httpContext,
-       Exception exception,
-       CancellationToken cancellationToken)
+        HttpContext httpContext,
+        Exception exception,
+        CancellationToken cancellationToken)
     {
-        //Console.WriteLine("HANDLER HIT: " + exception.GetType().Name);
+        ArgumentNullException.ThrowIfNull(httpContext);
+        ArgumentNullException.ThrowIfNull(exception);
 
-        var response = exception switch
+        ErrorResponse response;
+
+        if (exception is RequestValidationException validationException)
         {
-            RequestValidationException validation => new ErrorResponse(
-                Status: StatusCodes.Status400BadRequest,
-                Title: "One or more validation errors occurred.",
-                TraceId: httpContext.TraceIdentifier,
-                Errors: validation.Errors),
+            httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
 
-            _ => new ErrorResponse(
-                Status: StatusCodes.Status500InternalServerError,
-                Title: "An unexpected error occurred.",
-                TraceId: httpContext.TraceIdentifier)
-        };
+            response = new ErrorResponse(
+                Code: ValidationErrorCode,
+                Message: "One or more validation errors occurred.",
+                ValidationErrors: validationException.Errors);
+        }
+        else
+        {
+            httpContext.Response.StatusCode = StatusCodes.Status500InternalServerError;
 
-        if (response.Status == StatusCodes.Status500InternalServerError)
-            _logger.LogError(exception, "Unhandled exception");
+            // Keep exception details in internal logs only. The response contains no
+            // stack trace, exception type, file path, or internal message.
+            _logger.LogError(exception, "Unhandled API exception");
 
-        httpContext.Response.StatusCode = response.Status;
+            response = new ErrorResponse(
+                Code: InternalServerErrorCode,
+                Message: "An unexpected error occurred.",
+                ValidationErrors: new Dictionary<string, string[]>());
+        }
+
         await httpContext.Response.WriteAsJsonAsync(response, cancellationToken);
-
         return true;
     }
-
 }

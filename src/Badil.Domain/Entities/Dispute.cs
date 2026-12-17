@@ -1,4 +1,4 @@
-﻿using Badil.Domain.Common;
+using Badil.Domain.Common;
 using Badil.Domain.Enums;
 
 namespace Badil.Domain.Entities;
@@ -14,6 +14,8 @@ public sealed class Dispute : Entity
     public DisputeStatus Status { get; private set; }
 
     public DisputeResolution? Resolution { get; private set; }
+
+    public string? ResolutionNotes { get; private set; }
 
     public Guid? ResolvedByUserId { get; private set; }
 
@@ -31,47 +33,70 @@ public sealed class Dispute : Entity
         string reason,
         DateTime createdAtUtc)
     {
-        if (dealId == Guid.Empty ||
-            raisedByFactoryId == Guid.Empty)
+        if (dealId == Guid.Empty || raisedByFactoryId == Guid.Empty)
         {
-            throw new DomainException(
-                "Deal and factory are required.");
+            throw new DomainException("Deal and factory are required.");
         }
-
-        if (string.IsNullOrWhiteSpace(reason))
-            throw new DomainException("Dispute reason is required.");
 
         DealId = dealId;
         RaisedByFactoryId = raisedByFactoryId;
-        Reason = reason.Trim();
+        Reason = Required(reason, nameof(Reason));
         Status = DisputeStatus.Open;
-        CreatedAtUtc = Utc(createdAtUtc);
+        CreatedAtUtc = EnsureUtc(createdAtUtc, nameof(CreatedAtUtc));
     }
 
     public void Resolve(
         Guid adminUserId,
         DisputeResolution resolution,
+        string resolutionNotes,
         DateTime resolvedAtUtc)
     {
         if (Status != DisputeStatus.Open)
+        {
             throw new DomainException("Dispute is not open.");
+        }
 
         if (adminUserId == Guid.Empty)
+        {
             throw new DomainException("Admin user is required.");
+        }
 
         if (!Enum.IsDefined(resolution))
+        {
             throw new DomainException("Invalid dispute resolution.");
+        }
+
+        var resolvedAt = EnsureUtc(resolvedAtUtc, nameof(resolvedAtUtc));
+
+        if (resolvedAt < CreatedAtUtc)
+        {
+            throw new DomainException(
+                "Resolution time cannot be before dispute creation.");
+        }
 
         ResolvedByUserId = adminUserId;
         Resolution = resolution;
-        ResolvedAtUtc = Utc(resolvedAtUtc);
+        ResolutionNotes = Required(resolutionNotes, nameof(ResolutionNotes));
+        ResolvedAtUtc = resolvedAt;
         Status = DisputeStatus.Resolved;
     }
 
-    private static DateTime Utc(DateTime value)
+    private static string Required(string value, string field)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new DomainException($"{field} is required.");
+        }
+
+        return value.Trim();
+    }
+
+    private static DateTime EnsureUtc(DateTime value, string field)
     {
         if (value.Kind != DateTimeKind.Utc)
-            throw new DomainException("Date must be UTC.");
+        {
+            throw new DomainException($"{field} must be UTC.");
+        }
 
         return value;
     }
