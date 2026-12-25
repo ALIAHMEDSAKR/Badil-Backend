@@ -1,4 +1,4 @@
-﻿using Badil.Domain.Common;
+using Badil.Domain.Common;
 using Badil.Domain.Enums;
 
 namespace Badil.Domain.Entities;
@@ -11,7 +11,7 @@ public sealed class EscrowPayment : Entity
 
     public EscrowStatus Status { get; private set; }
 
-    public DateTime? HeldAtUtc { get; private set; }
+    public DateTime HeldAtUtc { get; private set; }
 
     public DateTime? SettledAtUtc { get; private set; }
 
@@ -19,26 +19,16 @@ public sealed class EscrowPayment : Entity
     {
     }
 
-    public EscrowPayment(
-        Guid dealId,
-        decimal amount)
+    /// <summary>
+    /// MVP constructor: use only after IEscrowGateway.Hold succeeds.
+    /// The created payment is Held; no Pending row is created for a simulated hold.
+    /// Pending remains reserved for a future external provider workflow.
+    /// </summary>
+    internal EscrowPayment(Guid dealId, decimal dealTotal, DateTime heldAtUtc)
     {
-        if (dealId == Guid.Empty)
-            throw new DomainException("Deal ID is required.");
-
-        if (amount < 0)
-            throw new DomainException("Escrow amount cannot be negative.");
-
         DealId = dealId;
-        Amount = amount;
-        Status = EscrowStatus.Pending;
-    }
-
-    public void Hold(DateTime heldAtUtc)
-    {
-        EnsureStatus(EscrowStatus.Pending);
-
-        HeldAtUtc = Utc(heldAtUtc);
+        Amount = dealTotal;
+        HeldAtUtc = EnsureUtc(heldAtUtc, nameof(HeldAtUtc));
         Status = EscrowStatus.Held;
     }
 
@@ -46,7 +36,7 @@ public sealed class EscrowPayment : Entity
     {
         EnsureStatus(EscrowStatus.Held);
 
-        SettledAtUtc = Utc(settledAtUtc);
+        SettledAtUtc = EnsureSettlementTime(settledAtUtc);
         Status = EscrowStatus.Released;
     }
 
@@ -54,21 +44,38 @@ public sealed class EscrowPayment : Entity
     {
         EnsureStatus(EscrowStatus.Held);
 
-        SettledAtUtc = Utc(settledAtUtc);
+        SettledAtUtc = EnsureSettlementTime(settledAtUtc);
         Status = EscrowStatus.Refunded;
     }
 
     private void EnsureStatus(EscrowStatus expected)
     {
         if (Status != expected)
+        {
             throw new DomainException(
                 $"Escrow must be in {expected} status.");
+        }
     }
 
-    private static DateTime Utc(DateTime value)
+    private DateTime EnsureSettlementTime(DateTime value)
+    {
+        var utcValue = EnsureUtc(value, nameof(value));
+
+        if (utcValue < HeldAtUtc)
+        {
+            throw new DomainException(
+                "Settlement time cannot be before the funds were held.");
+        }
+
+        return utcValue;
+    }
+
+    private static DateTime EnsureUtc(DateTime value, string field)
     {
         if (value.Kind != DateTimeKind.Utc)
-            throw new DomainException("Date must be UTC.");
+        {
+            throw new DomainException($"{field} must be UTC.");
+        }
 
         return value;
     }
