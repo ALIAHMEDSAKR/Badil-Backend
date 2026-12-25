@@ -1,4 +1,4 @@
-﻿using Badil.Domain.Common;
+using Badil.Domain.Common;
 
 namespace Badil.Domain.Entities;
 
@@ -10,7 +10,8 @@ public sealed class SavedSearch : Entity
 
     public string? Keywords { get; private set; }
 
-    public int RadiusKm { get; private set; }
+    // Nullable and not applied as an MVP search filter.
+    public int? RadiusKm { get; private set; }
 
     public bool IsActive { get; private set; }
 
@@ -22,53 +23,43 @@ public sealed class SavedSearch : Entity
         Guid factoryId,
         Guid? categoryId,
         string? keywords,
-        int radiusKm)
+        int? radiusKm = null)
     {
         if (factoryId == Guid.Empty)
+        {
             throw new DomainException("Factory ID is required.");
+        }
 
-        if (categoryId == Guid.Empty)
-            throw new DomainException("Category ID cannot be empty.");
-
-        if (radiusKm < 0)
-            throw new DomainException("Radius cannot be negative.");
-
+        ValidateOptionalRadius(radiusKm);
         FactoryId = factoryId;
-        CategoryId = categoryId;
-        Keywords = Normalize(keywords);
+        Update(categoryId, keywords);
         RadiusKm = radiusKm;
         IsActive = true;
-
-        EnsureSearchCriteria();
     }
 
-    public void Update(
-        Guid? categoryId,
-        string? keywords,
-        int radiusKm)
+    public void Update(Guid? categoryId, string? keywords)
     {
         if (categoryId == Guid.Empty)
             throw new DomainException("Category ID cannot be empty.");
 
-        if (radiusKm < 0)
-            throw new DomainException("Radius cannot be negative.");
+        var normalized = Normalize(keywords);
+        if (categoryId is null && normalized is null)
+            throw new DomainException("A category or search keyword is required.");
 
         CategoryId = categoryId;
-        Keywords = Normalize(keywords);
-        RadiusKm = radiusKm;
-
-        EnsureSearchCriteria();
+        Keywords = normalized;
     }
 
     public void Activate() => IsActive = true;
 
     public void Deactivate() => IsActive = false;
 
-    private void EnsureSearchCriteria()
+    private static void ValidateOptionalRadius(int? radiusKm)
     {
-        if (!CategoryId.HasValue && string.IsNullOrWhiteSpace(Keywords))
-            throw new DomainException(
-                "A category or search keyword is required.");
+        if (radiusKm < 0)
+        {
+            throw new DomainException("Radius cannot be negative.");
+        }
     }
 
     private static string? Normalize(string? value)
